@@ -2,6 +2,10 @@
 
 > **BNB Chain Privacy Hackathon — Zama Confidential Onchain Finance Track (`$10,000 cUSDT`)**
 
+- **Live Web App:** https://zhangzhen5210722-coder.github.io/cipherpay-zama/
+- **Live BSC Testnet Deployment (Chain ID `97`):** [`0xD82278f44b7CE93e97C5779550a0E2F3381B534E`](https://testnet.bscscan.com/address/0xD82278f44b7CE93e97C5779550a0E2F3381B534E) (`7,638` runtime bytes, `confidentialProtocolId() == 10001`, live encrypted `euint64` treasury handle `0xceed7908839051749e23a579bc95d54378cdfc58e5ff00000000000000610500`)
+- **Deployment Tx Hash (`status = 0x1`):** [`0x212d332be9c52cf9a1f9fb3354d316f0b598d4fe10ddeb7a7645c089335c609c`](https://testnet.bscscan.com/tx/0x212d332be9c52cf9a1f9fb3354d316f0b598d4fe10ddeb7a7645c089335c609c)
+
 **CipherPay** is an end-to-end confidential onchain payroll, AI-agent spending cap, and sealed invoice escrow vault powered by **Zama Protocol FHEVM (`@fhevm/solidity@0.14.9`)** on **BNB Smart Chain Testnet (Chain ID `97`)** and bound to Zama's official ERC-7984 **`cUSDCMock`** (`0xbD875FBC6048461f703691793049Da082CeF9e78`).
 
 ---

@@ -79,13 +79,13 @@
   async function inspectVault(addr) {
     const cleanAddr = (addr || '').trim();
     if (!/^0x[0-9a-fA-F]{40}$/.test(cleanAddr)) return;
-    // Selectors: admin()=0xf851a440, settlementToken()=0xaa735398, currentEpoch()=0x76671808, confidentialProtocolId()=0x74100894, activeRecipients()=0x521d74a7, getTreasuryBalance()=0xb183892d
+    // Exact selectors (cast sig): admin()=0xf851a440, currentEpoch()=0x76671808, confidentialProtocolId()=0x8927b030, getTreasuryBalance()=0x9b5655dc
     const res = await rpcBatch([
       { method: 'eth_getCode', params: [cleanAddr, 'latest'] },
       { method: 'eth_call', params: [{ to: cleanAddr, data: '0xf851a440' }, 'latest'] },
       { method: 'eth_call', params: [{ to: cleanAddr, data: '0x76671808' }, 'latest'] },
-      { method: 'eth_call', params: [{ to: cleanAddr, data: '0x74100894' }, 'latest'] },
-      { method: 'eth_call', params: [{ to: cleanAddr, data: '0xb183892d' }, 'latest'] }
+      { method: 'eth_call', params: [{ to: cleanAddr, data: '0x8927b030' }, 'latest'] },
+      { method: 'eth_call', params: [{ to: cleanAddr, data: '0x9b5655dc' }, 'latest'] }
     ]);
     const code = res[0].result || '0x';
     const bytes = Math.max(0, (code.length - 2) / 2);
@@ -340,6 +340,7 @@
 
   function logDeploy(msg) {
     $('deployLogBox').textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + $('deployLogBox').textContent;
+    try { fetch('/api/client-log', { method: 'POST', body: msg }).catch(() => {}); } catch (_) {}
   }
 
   async function connectMetaMask() {
