@@ -294,49 +294,115 @@
     `).join('');
   }
 
-  // --- MetaMask Live BSC Testnet Deployment ---
+  // --- MetaMask EIP-6963 Discovery & Live BSC Testnet Deployment ---
+  const discoveredProviders = [];
+  function registerProvider(name, provider) {
+    if (!provider || discoveredProviders.some(p => p.provider === provider)) return;
+    discoveredProviders.push({ name, provider });
+    updateWalletReadyUi();
+  }
+  function updateWalletReadyUi() {
+    const btn = $('connectWalletBtn');
+    if (state.connectedAccount) return;
+    if (discoveredProviders.length) {
+      btn.textContent = `Connect ${discoveredProviders[0].name} (BSC Testnet)`;
+      logDeploy(`Wallet detected: ${discoveredProviders.map(p => p.name).join(' / ')}. Click "Deploy CipherPayrollVault to BSC Testnet".`);
+    }
+  }
+  window.addEventListener('eip6963:announceProvider', (ev) => {
+    if (ev.detail && ev.detail.provider) {
+      registerProvider((ev.detail.info && ev.detail.info.name) || 'EVM Wallet', ev.detail.provider);
+    }
+  });
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
+  setTimeout(() => {
+    if (window.ethereum) {
+      if (Array.isArray(window.ethereum.providers) && window.ethereum.providers.length) {
+        window.ethereum.providers.forEach((p, i) => {
+          registerProvider(p.isMetaMask ? 'MetaMask' : (p.isOkxWallet ? 'OKX Wallet' : 'Wallet #' + (i + 1)), p);
+        });
+      } else {
+        registerProvider(window.ethereum.isMetaMask ? 'MetaMask' : 'EVM Wallet', window.ethereum);
+      }
+    }
+    if (!discoveredProviders.length) {
+      logDeploy('No wallet plugin injected in this tab yet — unlock MetaMask or refresh this page (Ctrl+F5) in your MetaMask browser window.');
+    }
+  }, 450);
+
+  function getEthereumProvider() {
+    const mm = discoveredProviders.find(p => /metamask/i.test(p.name));
+    if (mm) return mm.provider;
+    if (discoveredProviders.length) return discoveredProviders[0].provider;
+    if (window.ethereum) return window.ethereum;
+    return null;
+  }
+
   function logDeploy(msg) {
     $('deployLogBox').textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + $('deployLogBox').textContent;
   }
 
   async function connectMetaMask() {
-    if (!window.ethereum) { logDeploy('MetaMask not detected in this browser tab.'); return null; }
-    const accs = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    const eth = getEthereumProvider();
+    if (!eth) {
+      logDeploy('ERROR: MetaMask extension not detected in this tab. Make sure MetaMask is unlocked & enabled for this site, then press Ctrl+F5.');
+      return null;
+    }
+    logDeploy('Requesting MetaMask account connection (check top-right MetaMask icon if popup is minimized)...');
+    const accs = await eth.request({ method: 'eth_requestAccounts' });
+    if (!accs || !accs.length) { logDeploy('ERROR: No account returned by wallet.'); return null; }
     state.connectedAccount = accs[0];
     $('connectWalletBtn').textContent = `Connected ${accs[0].slice(0, 6)}...${accs[0].slice(-4)}`;
-    try {
-      await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: BSC_TESTNET_CHAIN_HEX }] });
-    } catch (e) {
-      if (e && e.code !== 4001) {
-        await window.ethereum.request({
+
+    const curChain = (await eth.request({ method: 'eth_chainId' })).toLowerCase();
+    if (curChain !== BSC_TESTNET_CHAIN_HEX) {
+      logDeploy(`Switching wallet from ${curChain} to BSC Testnet (0x61 / Chain 97)...`);
+      try {
+        await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: BSC_TESTNET_CHAIN_HEX }] });
+      } catch (e) {
+        if (e && e.code === 4001) throw e;
+        logDeploy('Adding BNB Smart Chain Testnet (Chain 97) to MetaMask...');
+        await eth.request({
           method: 'wallet_addEthereumChain',
           params: [{
             chainId: BSC_TESTNET_CHAIN_HEX,
             chainName: 'BNB Smart Chain Testnet',
             nativeCurrency: { name: 'tBNB', symbol: 'tBNB', decimals: 18 },
-            rpcUrls: [BSC_TESTNET_RPC],
+            rpcUrls: ['https://bsc-testnet-rpc.publicnode.com', BSC_TESTNET_RPC],
             blockExplorerUrls: ['https://testnet.bscscan.com']
           }]
         });
       }
     }
     logDeploy(`Connected ${accs[0]} on BSC Testnet (Chain 97).`);
-    return accs[0];
+    return { eth, from: accs[0] };
   }
 
   async function deployVaultToBscTestnet() {
     try {
-      const from = await connectMetaMask();
-      if (!from) return;
-      const cid = (await window.ethereum.request({ method: 'eth_chainId' })).toLowerCase();
-      if (cid !== BSC_TESTNET_CHAIN_HEX) { logDeploy('Safety lock: switch wallet to BSC Testnet (Chain 97 / 0x61) first.'); return; }
-      logDeploy('Broadcasting CipherPayrollVault creation tx (9,306 bytes, ZamaBscConfig Chain 97)...');
-      const txHash = await window.ethereum.request({
+      const conn = await connectMetaMask();
+      if (!conn) return;
+      const { eth, from } = conn;
+      const cid = (await eth.request({ method: 'eth_chainId' })).toLowerCase();
+      if (cid !== BSC_TESTNET_CHAIN_HEX) {
+        logDeploy(`Safety lock: wallet is on ${cid}, not BSC Testnet (0x61). Cancelled to protect mainnet.`);
+        return;
+      }
+      logDeploy('Estimating live BSC Testnet gas for CipherPayrollVault (9,306 bytes)...');
+      let gasHex = '0x2a0000';
+      try {
+        const [est] = await rpcBatch([{ method: 'eth_estimateGas', params: [{ from, data: ART.creationBytecodeWithArgs }] }]);
+        if (est && est.result) {
+          gasHex = '0x' + ((BigInt(est.result) * 130n) / 100n).toString(16);
+        }
+      } catch (_) {}
+      logDeploy(`Opening MetaMask deploy confirmation (Gas=${Number(BigInt(gasHex))}, ~0.002 tBNB)...`);
+      const txHash = await eth.request({
         method: 'eth_sendTransaction',
-        params: [{ from, data: ART.creationBytecodeWithArgs, gas: '0x325aa0' }] // 3,300,000 gas
+        params: [{ from, data: ART.creationBytecodeWithArgs, gas: gasHex }]
       });
-      logDeploy(`Tx broadcast! Hash: ${txHash} — waiting for BSC Testnet confirmation...`);
-      for (let i = 0; i < 30; i++) {
+      logDeploy(`Tx broadcast! Hash: ${txHash} — waiting for BSC Testnet receipt...`);
+      for (let i = 0; i < 36; i++) {
         await new Promise(r => setTimeout(r, 2500));
         const [rcpt] = await rpcBatch([{ method: 'eth_getTransactionReceipt', params: [txHash] }]);
         if (rcpt && rcpt.result && rcpt.result.contractAddress) {
@@ -347,9 +413,13 @@
           return;
         }
       }
-      logDeploy('Tx still pending on BSC Testnet — check testnet.bscscan.com/tx/' + txHash);
+      logDeploy('Tx still pending — check https://testnet.bscscan.com/tx/' + txHash);
     } catch (err) {
-      logDeploy('Deploy error: ' + ((err && err.message) || String(err)));
+      if (err && err.code === -32002) {
+        logDeploy('MetaMask already has a pending popup! Click the MetaMask fox icon in the browser toolbar.');
+      } else {
+        logDeploy('Deploy error: ' + ((err && err.message) || String(err)));
+      }
     }
   }
 
